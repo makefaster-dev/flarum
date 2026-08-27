@@ -46,31 +46,9 @@ return [
     // Register extenders here to customize your forum!
     (new Extend\Middleware('forum'))->add(ShortHtmlFreshnessMiddleware::class),
 
-    // Inline the render-blocking stylesheet so first paint does not wait on
-    // an extra CSS round trip.
-    (new Extend\Frontend('forum'))->content(function (Flarum\Frontend\Document $document) {
-        $inline = '';
-        $remaining = [];
-
-        foreach ($document->css as $url) {
-            $path = parse_url($url, PHP_URL_PATH);
-            $file = __DIR__.'/public'.$path;
-
-            if ($path && str_starts_with($path, '/assets/') && is_file($file)) {
-                $inline .= file_get_contents($file);
-            } else {
-                $remaining[] = $url;
-            }
-        }
-
-        if ($inline !== '') {
-            $document->css = $remaining;
-            $document->preHead[] = '<style>'.$inline.'</style>';
-        }
-    }),
-
     // Drop icon-font preloads: they compete with the app bundle for
     // bandwidth before first paint, and icons are not the largest paint.
+    // The fonts still load on demand through CSS font-face rules.
     (new Extend\Frontend('forum'))->content(function (Flarum\Frontend\Document $document) {
         $document->preloads = array_values(array_filter($document->preloads, function ($preload) {
             return ($preload['as'] ?? null) !== 'font';
