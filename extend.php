@@ -68,4 +68,12 @@ return [
             $document->preHead[] = '<style>'.$inline.'</style>';
         }
     }),
+
+    // Drop icon-font preloads: they compete with the app bundle for
+    // bandwidth before first paint, and icons are not the largest paint.
+    (new Extend\Frontend('forum'))->content(function (Flarum\Frontend\Document $document) {
+        $document->preloads = array_values(array_filter($document->preloads, function ($preload) {
+            return ($preload['as'] ?? null) !== 'font';
+        }));
+    }),
 ];
