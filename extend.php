@@ -54,4 +54,59 @@ return [
             return ($preload['as'] ?? null) !== 'font';
         }));
     }),
+
+    // Defer webfont loading until the app has booted. The browser starts
+    // font downloads as soon as it parses the font-face rules, and those
+    // bytes compete with the critical app bundle for bandwidth. Serve a
+    // generated variant of the stylesheet with the font-face rules removed,
+    // and re-inject them at the end of the body, after the boot scripts, so
+    // fonts download once the largest paint is already on screen.
+    (new Extend\Frontend('forum'))->content(function (Flarum\Frontend\Document $document) {
+        $rewritten = [];
+
+        foreach ($document->css as $url) {
+            $path = parse_url($url, PHP_URL_PATH);
+            $file = __DIR__.'/public'.$path;
+
+            if (! $path || ! str_starts_with($path, '/assets/') || ! is_file($file) || ! str_ends_with($path, '.css')) {
+                $rewritten[] = $url;
+                continue;
+            }
+
+            $css = file_get_contents($file);
+            preg_match_all('~@font-face\s*\{[^}]*\}~', $css, $matches);
+
+            if (! $matches[0]) {
+                $rewritten[] = $url;
+                continue;
+            }
+
+            $variantPath = preg_replace('~\.css$~', '.deferred-fonts.css', $path);
+            $variantFile = __DIR__.'/public'.$variantPath;
+
+            // (Re)generate the variant whenever the compiled source is newer,
+            // so republished assets pick it up automatically.
+            if (! is_file($variantFile) || filemtime($variantFile) < filemtime($file)) {
+                $stripped = str_replace($matches[0], '', $css);
+                file_put_contents($variantFile, $stripped);
+                file_put_contents($variantFile.'.gz', gzencode($stripped, 9));
+            }
+
+            $rewritten[] = preg_replace('~'.preg_quote($path, '~').'~', $variantPath, $url, 1);
+
+            // Anchor relative url() references before the rules leave the
+            // stylesheet's own directory.
+            $fontCss = implode('', array_map(function ($rule) use ($path) {
+                return preg_replace(
+                    '~url\((["\']?)(?:\./)?(?!/|https?:|data:)~i',
+                    'url($1'.rtrim(dirname($path), '/').'/',
+                    $rule
+                );
+            }, $matches[0]));
+
+            $document->foot[] = '<style>'.$fontCss.'</style>';
+        }
+
+        $document->css = $rewritten;
+    }),
 ];
